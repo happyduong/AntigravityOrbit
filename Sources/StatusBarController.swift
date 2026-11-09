@@ -132,6 +132,7 @@ public class StatusBarController: NSObject, NSPopoverDelegate {
     private func showPopover(_ sender: NSStatusBarButton) {
         updateViewModelState()
         updatePopoverSize()
+        viewModel.startLiveCountdownTimer()
         popover.contentViewController = popoverHostingController
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         if let window = popover.contentViewController?.view.window {
@@ -150,6 +151,7 @@ public class StatusBarController: NSObject, NSPopoverDelegate {
 
     public func popoverDidClose(_ notification: Notification) {
         lastPopoverCloseTime = Date()
+        viewModel.stopLiveCountdownTimer()
     }
 
     // MARK: - Quota & Timer
@@ -229,11 +231,15 @@ public class StatusBarController: NSObject, NSPopoverDelegate {
             let accountDisplay = current.currentDisplayName
             if pct < 0 {
                 button.toolTip = L10n.tr("menu.tooltip_error", accountDisplay)
-            } else if let wk = current.geminiWeeklyPercentage {
-                let weekStr = L10n.tr("menu.week_label", wk)
-                button.toolTip = "Antigravity Orbit: \(accountDisplay)\nModel: \(modelName)\n(5h: \(pct)% • \(weekStr))"
             } else {
-                button.toolTip = "Antigravity Orbit: \(accountDisplay)\nModel: \(modelName)\n(5h: \(pct)%)"
+                var quotaParts: [String] = ["5h: \(pct)%"]
+                if let wk = current.geminiWeeklyPercentage {
+                    quotaParts.append(L10n.tr("menu.week_label", wk))
+                }
+                if let ar = current.geminiArgonPercentage {
+                    quotaParts.append("Argon: \(ar)%")
+                }
+                button.toolTip = "Antigravity Orbit: \(accountDisplay)\nModel: \(modelName)\n(\(quotaParts.joined(separator: " • ")))"
             }
         } else {
             levelIcon = "⚪"

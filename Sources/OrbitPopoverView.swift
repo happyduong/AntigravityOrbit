@@ -20,6 +20,25 @@ public class OrbitViewModel: ObservableObject {
     @Published public var hoveredAccountId: String? = nil
     @Published public var isRotateHovered: Bool = false
     @Published public var activeToolbarTooltip: ToolbarTooltip? = nil
+    @Published public var countdownTick: Int = 0
+
+    private var countdownTimer: Timer?
+
+    public func startLiveCountdownTimer() {
+        guard countdownTimer == nil else { return }
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.countdownTick += 1
+        }
+    }
+
+    public func stopLiveCountdownTimer() {
+        countdownTimer?.invalidate()
+        countdownTimer = nil
+    }
+
+    deinit {
+        countdownTimer?.invalidate()
+    }
 
     // Action Closures
     public var onRefresh: (() -> Void)?
@@ -151,16 +170,19 @@ public struct PopoverUIHelper {
         }
         guard let target = date else { return nil }
         let diff = target.timeIntervalSinceNow
-        if diff <= 0 { return "0m" }
+        if diff <= 0 { return "0s" }
         let days = Int(diff) / 86400
         let hours = (Int(diff) % 86400) / 3600
         let minutes = (Int(diff) % 3600) / 60
+        let seconds = Int(diff) % 60
         if days > 0 {
             return "\(days)d \(hours)h"
         } else if hours > 0 {
             return "\(hours)h \(minutes)m"
-        } else {
+        } else if minutes > 0 {
             return "\(minutes)m"
+        } else {
+            return "\(seconds)s"
         }
     }
 
@@ -205,6 +227,20 @@ public struct AccountModelSelectorMenu: View {
                     } else {
                         Text(L10n.tr("model.auto"))
                             .font(.system(size: 10.5, weight: .medium))
+                    }
+                }
+
+                if account.supportsGemini4Argon || AIModelCatalog.geminiArgonModels.contains(where: { account.isModelSelected($0.id) }) {
+                    Section("Gemini 4 Argon") {
+                        ForEach(AIModelCatalog.geminiArgonModels, id: \.id) { opt in
+                            Toggle(isOn: Binding(
+                                get: { account.isModelSelected(opt.id) },
+                                set: { _ in onSelectModel?(account.id, opt.id) }
+                            )) {
+                                Text(opt.displayName)
+                                    .font(.system(size: 10.5, weight: .medium))
+                            }
+                        }
                     }
                 }
 
@@ -726,6 +762,31 @@ private struct StreamlinedActiveCard: View {
                 }
             }
 
+            // Gemini 4 Argon Limit (if available)
+            if let argon = account.geminiArgonPercentage {
+                VStack(spacing: 3) {
+                    HStack {
+                        Text("Gemini 4 Argon")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.primary)
+
+                        Spacer()
+
+                        if let countdown = PopoverUIHelper.formatCountdown(account.geminiArgonResetTime) {
+                            Text(String(format: L10n.tr("popover.reset_in"), countdown))
+                                .font(.system(size: 9.5))
+                                .foregroundColor(.secondary)
+                        }
+
+                        Text("\(argon)%")
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color.purple)
+                    }
+
+                    QuotaProgressBar(percentage: argon, height: 5, tintColor: Color.purple.opacity(0.85))
+                }
+            }
+
             // Model Selector Row
             HStack {
                 ReusableModelSelectorMenu(account: account, viewModel: viewModel)
@@ -870,10 +931,14 @@ private struct StreamlinedStandbyRow: View {
     }
 
     private var quotaSubtext: String {
+        var parts: [String] = ["5h: \(pct)%"]
         if let wk = account.geminiWeeklyPercentage {
-            return "5h: \(pct)% • \(L10n.tr("menu.week_label", wk))"
+            parts.append(L10n.tr("menu.week_label", wk))
         }
-        return "5h: \(pct)%"
+        if let ar = account.geminiArgonPercentage {
+            parts.append("Argon: \(ar)%")
+        }
+        return parts.joined(separator: " • ")
     }
 }
 

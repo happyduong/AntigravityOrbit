@@ -138,6 +138,8 @@ public class SettingsWindowController: NSObject, NSWindowDelegate {
                 self.viewModel.selectedTab = tab
             }
 
+            self.viewModel.startLiveCountdownTimer()
+
             if let win = self.window {
                 NSApp.activate(ignoringOtherApps: true)
                 win.center()
@@ -150,6 +152,10 @@ public class SettingsWindowController: NSObject, NSWindowDelegate {
             self.window?.center()
             self.window?.makeKeyAndOrderFront(nil)
         }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        viewModel.stopLiveCountdownTimer()
     }
 
     public func switchToTab(_ index: Int) {

@@ -66,6 +66,7 @@ public struct AccountDetailQuota: Codable {
     public let subscription_tier: String?
     public let tier_id: String?
     public let is_forbidden: Bool?
+    public let supports_gemini_4_argon: Bool?
 }
 
 public struct AccountDetailFile: Codable {
@@ -77,6 +78,7 @@ public struct AccountDetailFile: Codable {
     public let active_model: String?
     public let quota: AccountDetailQuota?
     public let picture: String?
+    public let supports_gemini_4_argon: Bool?
 
     public init(
         id: String,
@@ -86,7 +88,8 @@ public struct AccountDetailFile: Codable {
         model: String? = nil,
         active_model: String? = nil,
         quota: AccountDetailQuota? = nil,
-        picture: String? = nil
+        picture: String? = nil,
+        supports_gemini_4_argon: Bool? = nil
     ) {
         self.id = id
         self.email = email
@@ -96,6 +99,7 @@ public struct AccountDetailFile: Codable {
         self.active_model = active_model
         self.quota = quota
         self.picture = picture
+        self.supports_gemini_4_argon = supports_gemini_4_argon
     }
 }
 
@@ -179,6 +183,12 @@ public struct AIModelCatalog {
         return AIModelOption(id: "", displayName: L10n.tr("model.auto"), group: "System")
     }
 
+    public static let geminiArgonModels: [AIModelOption] = [
+        AIModelOption(id: "MODEL_PLACEHOLDER_M418", displayName: "Gemini 4 Argon (High)", group: "Gemini 4 Argon"),
+        AIModelOption(id: "MODEL_PLACEHOLDER_M419", displayName: "Gemini 4 Argon (Medium)", group: "Gemini 4 Argon"),
+        AIModelOption(id: "MODEL_PLACEHOLDER_M420", displayName: "Gemini 4 Argon (Low)", group: "Gemini 4 Argon")
+    ]
+
     public static let geminiModels: [AIModelOption] = [
         AIModelOption(id: "MODEL_PLACEHOLDER_M318", displayName: "Gemini 3.8 Flash (High)", group: "Google Gemini"),
         AIModelOption(id: "MODEL_PLACEHOLDER_M319", displayName: "Gemini 3.8 Flash (Medium)", group: "Google Gemini"),
@@ -195,7 +205,7 @@ public struct AIModelCatalog {
     ]
 
     public static var allModels: [AIModelOption] {
-        return [auto] + geminiModels + claudeModels + otherModels
+        return [auto] + geminiArgonModels + geminiModels + claudeModels + otherModels
     }
 
     public static func displayName(forId id: String?) -> String {
@@ -220,6 +230,8 @@ public struct AccountStatus {
     public var geminiWeeklyPercentage: Int?
     public var geminiResetTime: String?
     public var geminiWeeklyResetTime: String?
+    public var geminiArgonPercentage: Int?
+    public var geminiArgonResetTime: String?
     public var other5hPercentage: Int?
     public var otherWeeklyPercentage: Int?
     public var lastUpdated: Date?
@@ -228,6 +240,7 @@ public struct AccountStatus {
     public var tierId: String?
     public var preferredModelId: String?
     public var picture: String?
+    public var supportsGemini4Argon: Bool
 
     public init(
         id: String,
@@ -239,6 +252,8 @@ public struct AccountStatus {
         geminiWeeklyPercentage: Int? = nil,
         geminiResetTime: String? = nil,
         geminiWeeklyResetTime: String? = nil,
+        geminiArgonPercentage: Int? = nil,
+        geminiArgonResetTime: String? = nil,
         other5hPercentage: Int? = nil,
         otherWeeklyPercentage: Int? = nil,
         lastUpdated: Date? = Date(),
@@ -246,7 +261,8 @@ public struct AccountStatus {
         subscriptionTier: String? = nil,
         tierId: String? = nil,
         preferredModelId: String? = nil,
-        picture: String? = nil
+        picture: String? = nil,
+        supportsGemini4Argon: Bool = false
     ) {
         self.id = id
         self.email = email
@@ -257,6 +273,8 @@ public struct AccountStatus {
         self.geminiWeeklyPercentage = geminiWeeklyPercentage
         self.geminiResetTime = geminiResetTime
         self.geminiWeeklyResetTime = geminiWeeklyResetTime
+        self.geminiArgonPercentage = geminiArgonPercentage
+        self.geminiArgonResetTime = geminiArgonResetTime
         self.other5hPercentage = other5hPercentage
         self.otherWeeklyPercentage = otherWeeklyPercentage
         self.lastUpdated = lastUpdated
@@ -265,6 +283,7 @@ public struct AccountStatus {
         self.tierId = tierId
         self.preferredModelId = preferredModelId
         self.picture = picture
+        self.supportsGemini4Argon = supportsGemini4Argon
     }
 
     public var displayModelName: String {

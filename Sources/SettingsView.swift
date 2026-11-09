@@ -51,6 +51,25 @@ public class SettingsViewModel: ObservableObject {
     @Published public var hoveredAccountId: String? = nil
     @Published public var activeTooltip: String? = nil
     @Published public var spinDegree: Double = 0
+    @Published public var countdownTick: Int = 0
+
+    private var countdownTimer: Timer?
+
+    public func startLiveCountdownTimer() {
+        guard countdownTimer == nil else { return }
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.countdownTick += 1
+        }
+    }
+
+    public func stopLiveCountdownTimer() {
+        countdownTimer?.invalidate()
+        countdownTimer = nil
+    }
+
+    deinit {
+        countdownTimer?.invalidate()
+    }
 
     // Action Closures
     public var onRefreshQuotas: (() -> Void)?
@@ -580,6 +599,35 @@ private struct SettingsActiveHeroCard: View {
                         )
                     }
                 }
+
+                // Gemini 4 Argon Limit (if available)
+                if let argon = account.geminiArgonPercentage {
+                    VStack(spacing: 3) {
+                        HStack {
+                            Text("Gemini 4 Argon")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.primary)
+
+                            Spacer()
+
+                            if let countdown = PopoverUIHelper.formatCountdown(account.geminiArgonResetTime) {
+                                Text(String(format: L10n.tr("popover.reset_in"), countdown))
+                                    .font(.system(size: 9.5))
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Text("\(argon)%")
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .foregroundColor(.purple)
+                        }
+
+                        QuotaProgressBar(
+                            percentage: argon,
+                            height: 6,
+                            tintColor: Color.purple.opacity(0.85)
+                        )
+                    }
+                }
             }
             .padding(9)
             .background(Color(NSColor.controlBackgroundColor).opacity(0.35))
@@ -837,6 +885,28 @@ private struct SettingsStandbyAccountRow: View {
                                 .fixedSize(horizontal: true, vertical: false)
 
                             if let countdown = PopoverUIHelper.formatCountdown(account.geminiWeeklyResetTime) {
+                                Text("• \(countdown)")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    // Gemini 4 Argon Quota (if available)
+                    if let argon = account.geminiArgonPercentage {
+                        HStack(spacing: 3) {
+                            Text("Argon:")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+
+                            Text("\(argon)%")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(.purple)
+                                .fixedSize(horizontal: true, vertical: false)
+
+                            if let countdown = PopoverUIHelper.formatCountdown(account.geminiArgonResetTime) {
                                 Text("• \(countdown)")
                                     .font(.system(size: 9))
                                     .foregroundColor(.secondary)

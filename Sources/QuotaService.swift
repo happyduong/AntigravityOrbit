@@ -142,6 +142,18 @@ public class QuotaService {
                     _ = AvatarManager.shared.getAvatarImage(accountId: acc.id, pictureUrl: p)
                 }
 
+                let localSupportsArgon: Bool = {
+                    if let models = acc.quota?.models {
+                        for m in models {
+                            let lower = m.name.lowercased()
+                            if lower.contains("argon") || lower.contains("m418") || lower.contains("m419") || lower.contains("m420") {
+                                return true
+                            }
+                        }
+                    }
+                    return self.getCachedSupportsArgonForAccount(accountId: acc.id)
+                }()
+
                 let status = AccountStatus(
                     id: acc.id,
                     email: acc.email,
@@ -159,7 +171,8 @@ public class QuotaService {
                     subscriptionTier: tierDisplayName,
                     tierId: localTier,
                     preferredModelId: prefModel,
-                    picture: accountPic
+                    picture: accountPic,
+                    supportsGemini4Argon: localSupportsArgon
                 )
                 results.append(status)
             }
@@ -278,6 +291,12 @@ public class QuotaService {
     public func formatModelIdentifier(_ raw: String) -> String {
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         switch key {
+        case "MODEL_PLACEHOLDER_M417", "gemini-4-argon-high", "gemini-4-high":
+            return "Gemini 4 Argon (High)"
+        case "MODEL_PLACEHOLDER_M418", "gemini-4-argon-medium", "gemini-4-medium":
+            return "Gemini 4 Argon (Medium)"
+        case "MODEL_PLACEHOLDER_M419", "gemini-4-argon-low", "gemini-4-low":
+            return "Gemini 4 Argon (Low)"
         case "MODEL_PLACEHOLDER_M318", "gemini-3.8-flash-high":
             return "Gemini 3.8 Flash (High)"
         case "MODEL_PLACEHOLDER_M319", "gemini-3.8-flash-medium":
@@ -458,6 +477,56 @@ public class QuotaService {
         }
     }
 
+    public func getCachedSupportsArgonForAccount(accountId: String) -> Bool {
+        let detailPath = getAccountDetailPath(accountId: accountId)
+        guard let data = try? Data(contentsOf: detailPath),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        if let quota = json["quota"] as? [String: Any] {
+            if let s = quota["supports_gemini_4_argon"] as? Bool {
+                return s
+            }
+            if let models = quota["models"] as? [[String: Any]] {
+                for m in models {
+                    let name = ((m["model"] as? String) ?? (m["name"] as? String) ?? "").lowercased()
+                    if name.contains("argon") || name.contains("m418") || name.contains("m419") || name.contains("m420") {
+                        return true
+                    }
+                }
+            }
+        }
+        if let s = json["supports_gemini_4_argon"] as? Bool {
+            return s
+        }
+        let m = ((json["model"] as? String) ?? (json["active_model"] as? String) ?? "").uppercased()
+        if m.contains("M418") || m.contains("M419") || m.contains("M420") || m.contains("ARGON") {
+            return true
+        }
+        return false
+    }
+
+    public func updateAccountArgonSupportOnDisk(accountId: String, supportsArgon: Bool) {
+        let detailPath = getAccountDetailPath(accountId: accountId)
+        guard let data = try? Data(contentsOf: detailPath),
+              var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+
+        var quotaDict = (json["quota"] as? [String: Any]) ?? [:]
+        let currentDiskSupportsArgon = quotaDict["supports_gemini_4_argon"] as? Bool
+
+        if currentDiskSupportsArgon != supportsArgon {
+            quotaDict["supports_gemini_4_argon"] = supportsArgon
+            json["quota"] = quotaDict
+            let targetAccountsDir = orbitDir.appendingPathComponent("accounts")
+            try? FileManager.default.createDirectory(at: targetAccountsDir, withIntermediateDirectories: true)
+            let writePath = targetAccountsDir.appendingPathComponent("\(accountId).json")
+            if let updatedData = try? JSONSerialization.data(withJSONObject: json, options: .prettyPrinted) {
+                try? updatedData.write(to: writePath, options: .atomic)
+                print("[QuotaService] Updated account \(accountId) supports_gemini_4_argon on disk to: \(supportsArgon)")
+            }
+        }
+    }
+
     private func fetchAccountQuota(acc: ManagedAccount, activeId: String, completion: @escaping (AccountStatus) -> Void) {
         let isActive = (acc.id == activeId)
         let detailPath = getAccountDetailPath(accountId: acc.id)
@@ -494,6 +563,7 @@ public class QuotaService {
         }
 
         guard let token = detailToken else {
+            let cachedArgon = getCachedSupportsArgonForAccount(accountId: acc.id)
             completion(AccountStatus(
                 id: acc.id,
                 email: acc.email,
@@ -503,7 +573,8 @@ public class QuotaService {
                 activeModel: modelName,
                 subscriptionTier: cachedTier,
                 preferredModelId: acc.active_model ?? acc.model,
-                picture: accountPicture
+                picture: accountPicture,
+                supportsGemini4Argon: cachedArgon
             ))
             return
         }
@@ -519,6 +590,7 @@ public class QuotaService {
         if shouldRefresh && !refreshToken.isEmpty {
             refreshGoogleToken(accountId: acc.id, refreshToken: refreshToken, isActive: isActive) { [weak self] newToken in
                 guard let self = self, let newToken = newToken else {
+                    let cachedArgon = self?.getCachedSupportsArgonForAccount(accountId: acc.id) ?? false
                     completion(AccountStatus(
                         id: acc.id,
                         email: acc.email,
@@ -528,7 +600,8 @@ public class QuotaService {
                         activeModel: modelName,
                         subscriptionTier: cachedTier,
                         preferredModelId: acc.active_model ?? acc.model,
-                        picture: accountPicture
+                        picture: accountPicture,
+                        supportsGemini4Argon: cachedArgon
                     ))
                     return
                 }
@@ -586,6 +659,7 @@ public class QuotaService {
                 print("[QuotaService] Quota/CodeAssist API 401 for \(acc.email). Proactively refreshing token...")
                 self.refreshGoogleToken(accountId: acc.id, refreshToken: refreshToken, isActive: isActive) { newToken in
                     guard let newToken = newToken else {
+                        let cachedArgon = self.getCachedSupportsArgonForAccount(accountId: acc.id)
                         completion(AccountStatus(
                             id: acc.id,
                             email: acc.email,
@@ -595,7 +669,8 @@ public class QuotaService {
                             activeModel: self.resolveModelForAccount(acc: acc, isActive: isActive),
                             subscriptionTier: self.getCachedTierForAccount(acc: acc),
                             preferredModelId: acc.active_model ?? acc.model,
-                            picture: picture
+                            picture: picture,
+                            supportsGemini4Argon: cachedArgon
                         ))
                         return
                     }
@@ -623,6 +698,7 @@ public class QuotaService {
             // Persist resolved tier to disk
             self.updateAccountSubscriptionTierOnDisk(accountId: acc.id, tierName: tierDisplayName, tierId: resolvedTierId)
 
+            let cachedArgon = self.getCachedSupportsArgonForAccount(accountId: acc.id)
             var status = AccountStatus(
                 id: acc.id,
                 email: acc.email,
@@ -633,16 +709,41 @@ public class QuotaService {
                 subscriptionTier: tierDisplayName,
                 tierId: resolvedTierId,
                 preferredModelId: acc.active_model ?? acc.model,
-                picture: picture
+                picture: picture,
+                supportsGemini4Argon: cachedArgon
             )
 
             if let summary = quotaSummaryResp, let groups = summary.groups {
                 var minFraction = 1.0
+                var supportsArgon = false
+                var argonFraction: Double? = nil
+                var argonResetTime: String? = nil
+
                 for g in groups {
-                    let isGemini = (g.displayName ?? "").lowercased().contains("gemini")
+                    let gName = (g.displayName ?? "").lowercased()
+                    let gDesc = (g.description ?? "").lowercased()
+                    let isGroupArgon = gName.contains("argon") || gDesc.contains("argon")
+                    if isGroupArgon {
+                        supportsArgon = true
+                    }
+                    let isGemini = gName.contains("gemini") && !isGroupArgon
+
                     for b in (g.buckets ?? []) {
                         guard let frac = b.remainingFraction else { continue }
                         let pct = Int(round(frac * 100))
+                        let bId = (b.bucketId ?? "").lowercased()
+                        let bName = (b.displayName ?? "").lowercased()
+                        let isBucketArgon = isGroupArgon || bId.contains("argon") || bName.contains("argon")
+
+                        if isBucketArgon {
+                            supportsArgon = true
+                            argonFraction = min(argonFraction ?? 1.0, frac)
+                            if argonResetTime == nil {
+                                argonResetTime = b.resetTime
+                            }
+                            continue
+                        }
+
                         let window = (b.window ?? b.bucketId ?? "").lowercased()
                         if isGemini {
                             minFraction = min(minFraction, frac)
@@ -662,6 +763,24 @@ public class QuotaService {
                         }
                     }
                 }
+
+                if supportsArgon {
+                    status.supportsGemini4Argon = true
+                    if let af = argonFraction {
+                        status.geminiArgonPercentage = Int(round(af * 100))
+                        status.geminiArgonResetTime = argonResetTime
+                    }
+                } else {
+                    let pref = (acc.active_model ?? acc.model ?? "").uppercased()
+                    if pref.contains("M418") || pref.contains("M419") || pref.contains("M420") {
+                        status.supportsGemini4Argon = true
+                    } else {
+                        status.supportsGemini4Argon = false
+                    }
+                }
+
+                self.updateAccountArgonSupportOnDisk(accountId: acc.id, supportsArgon: status.supportsGemini4Argon)
+
                 if let g5h = status.gemini5hPercentage {
                     status.remainingPercentage = g5h
                 } else {
